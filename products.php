@@ -1,134 +1,52 @@
 <?php
-$pageTitle = 'Products';
-require_once 'php/header.php';
-$db = getDB();
-$q    = trim($_GET['q'] ?? '');
-$cat  = (int)($_GET['cat'] ?? 0);
-$maxP = (int)($_GET['max'] ?? 300000);
-$sort = $_GET['sort'] ?? 'newest';
-$where = ["p.price <= ?"]; $params = [$maxP];
-if ($q)   { $where[] = "(p.name LIKE ? OR p.brand LIKE ? OR p.description LIKE ?)"; $params[] = "%$q%"; $params[] = "%$q%"; $params[] = "%$q%"; }
-if ($cat) { $where[] = "p.category_id = ?"; $params[] = $cat; }
-if (isset($_GET['featured'])) { $where[] = "p.featured = 1"; }
-$om = ['newest'=>'p.id DESC','price_asc'=>'p.price ASC','price_desc'=>'p.price DESC','popular'=>'p.review_count DESC','rating'=>'p.rating DESC'];
-$ob = $om[$sort] ?? 'p.id DESC';
-$sql = "SELECT p.*, c.id as cid, c.name as cname FROM products p JOIN categories c ON p.category_id=c.id WHERE ".implode(' AND ',$where)." ORDER BY $ob";
-$st = $db->prepare($sql); $st->execute($params); $prods = $st->fetchAll();
-$cats = $db->query("SELECT * FROM categories ORDER BY name")->fetchAll();
-$currentCat = $cat ? $db->prepare("SELECT * FROM categories WHERE id=?") : null;
-if ($currentCat) { $currentCat->execute([$cat]); $currentCat = $currentCat->fetch(); }
-?>
-<div class="breadcrumb">
-  <a href="index.php">Home</a> ›
-  <?php if($currentCat): ?><a href="products.php?cat=<?=$currentCat['id']?>"><?=htmlspecialchars($currentCat['name'])?></a>
-  <?php elseif($q): ?> Search: "<?=htmlspecialchars($q)?>"
-  <?php else: ?> All Products<?php endif; ?>
-</div>
-<div class="page-layout">
-  <!-- SIDEBAR -->
-  <aside class="sidebar">
-    <div class="filter-title">Refine Results</div>
-    <form method="GET" id="filterForm">
-      <?php if($q): ?><input type="hidden" name="q" value="<?=htmlspecialchars($q)?>"><?php endif; ?>
-      <?php if(isset($_GET['featured'])): ?><input type="hidden" name="featured" value="1"><?php endif; ?>
-
-      <div class="filter-group">
-        <label>Category</label>
-        <div class="filter-checkboxes">
-          <label><input type="radio" name="cat" value="0" <?=!$cat?'checked':''?> onchange="document.getElementById('filterForm').submit()"> All Categories</label>
-          <?php foreach($cats as $c): ?>
-          <label><input type="radio" name="cat" value="<?=$c['id']?>" <?=$cat==$c['id']?'checked':''?> onchange="document.getElementById('filterForm').submit()">
-            <?=$c['icon']?> <?=htmlspecialchars($c['name'])?></label>
-          <?php endforeach; ?>
-        </div>
-      </div>
-
-      <div class="filter-group">
-        <label>Max Price</label>
-        <input type="range" name="max" min="0" max="300000" step="1000" value="<?=$maxP?>"
-          oninput="document.getElementById('pmaxLabel').textContent='₹'+parseInt(this.value).toLocaleString('en-IN')"
-          onchange="document.getElementById('filterForm').submit()">
-        <div class="price-range-display">
-          <span>₹0</span>
-          <span id="pmaxLabel">₹<?=number_format($maxP,0,'.',',')?></span>
-        </div>
-      </div>
-
-      <div class="filter-group">
-        <label>Sort By</label>
-        <select name="sort" onchange="document.getElementById('filterForm').submit()">
-          <option value="newest"   <?=$sort==='newest'  ?'selected':''?>>Newest First</option>
-          <option value="popular"  <?=$sort==='popular' ?'selected':''?>>Most Popular</option>
-          <option value="rating"   <?=$sort==='rating'  ?'selected':''?>>Top Rated</option>
-          <option value="price_asc" <?=$sort==='price_asc'?'selected':''?>>Price: Low → High</option>
-          <option value="price_desc" <?=$sort==='price_desc'?'selected':''?>>Price: High → Low</option>
-        </select>
-      </div>
-
-      <a href="products.php" class="btn btn-outline btn-sm" style="width:100%;justify-content:center;margin-top:.25rem">Clear All Filters</a>
+require_once '../php/config.php';
+if(!isAdmin()) redirect(SITE_URL.'/login.php');
+$db=getDB(); $cats=$db->query("SELECT * FROM categories")->fetchAll(); $msg='';
+if($_SERVER['REQUEST_METHOD']==='POST'){
+    if(isset($_POST['add'])){ $db->prepare("INSERT INTO products (name,description,price,original_price,category_id,brand,stock,featured) VALUES (?,?,?,?,?,?,?,?)")->execute([$_POST['name'],$_POST['desc'],$_POST['price'],$_POST['oprice'],$_POST['cat'],$_POST['brand'],$_POST['stock'],isset($_POST['feat'])?1:0]); $msg='Added!'; }
+    elseif(isset($_POST['edit'])){ $db->prepare("UPDATE products SET name=?,description=?,price=?,original_price=?,category_id=?,brand=?,stock=?,featured=? WHERE id=?")->execute([$_POST['name'],$_POST['desc'],$_POST['price'],$_POST['oprice'],$_POST['cat'],$_POST['brand'],$_POST['stock'],isset($_POST['feat'])?1:0,$_POST['pid']]); $msg='Updated!'; }
+    elseif(isset($_POST['del'])){ $db->prepare("DELETE FROM products WHERE id=?")->execute([$_POST['pid']]); $msg='Deleted.'; }
+}
+$ep=null; if(isset($_GET['edit'])){ $q=$db->prepare("SELECT * FROM products WHERE id=?"); $q->execute([$_GET['edit']]); $ep=$q->fetch(); }
+$prods=$db->query("SELECT p.*,c.name as cn FROM products p JOIN categories c ON p.category_id=c.id ORDER BY p.id DESC")->fetchAll();
+?><!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Products-Admin</title><link rel="stylesheet" href="<?=SITE_URL?>/css/style.css"><link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet"></head><body>
+<div class="admin-layout">
+<aside class="admin-sidebar"><div class="admin-brand">Admin Panel</div><nav class="admin-nav">
+  <a href="index.php">Dashboard</a><a href="products.php" class="active">Products</a>
+  <a href="orders.php">Orders</a><a href="users.php">Users</a><a href="coupons.php">Coupons</a>
+  <hr style="border-color:var(--border);margin:.75rem 0"><a href="<?=SITE_URL?>/index.php">View Store</a>
+  <a href="<?=SITE_URL?>/php/logout.php" style="color:var(--danger)">Logout</a>
+</nav></aside>
+<main class="admin-main">
+  <h1 style="font-family:Syne,sans-serif;font-weight:800;font-size:1.8rem;margin-bottom:1.5rem">Products</h1>
+  <?php if($msg):?><div style="background:rgba(34,197,94,.1);border:1px solid var(--success);border-radius:10px;padding:.75rem 1rem;color:var(--success);margin-bottom:1rem"><?=$msg?></div><?php endif;?>
+  <div class="profile-card" style="margin-bottom:2rem">
+    <h3 style="font-family:Syne,sans-serif;margin-bottom:1rem"><?=$ep?'Edit':'Add'?> Product</h3>
+    <form method="POST"><div class="form-grid">
+      <?php if($ep):?><input type="hidden" name="pid" value="<?=$ep['id']?>"><?php endif;?>
+      <div class="form-group full"><label>Name</label><input type="text" name="name" required value="<?=htmlspecialchars($ep['name']??'')?>"></div>
+      <div class="form-group full"><label>Description</label><textarea name="desc" rows="2"><?=htmlspecialchars($ep['description']??'')?></textarea></div>
+      <div class="form-group"><label>Price</label><input type="number" name="price" step="0.01" required value="<?=$ep['price']??''?>"></div>
+      <div class="form-group"><label>Original Price</label><input type="number" name="oprice" step="0.01" value="<?=$ep['original_price']??''?>"></div>
+      <div class="form-group"><label>Category</label><select name="cat" required><?php foreach($cats as $c):?><option value="<?=$c['id']?>" <?=($ep['category_id']??0)==$c['id']?'selected':''?>><?=htmlspecialchars($c['name'])?></option><?php endforeach;?></select></div>
+      <div class="form-group"><label>Brand</label><input type="text" name="brand" required value="<?=htmlspecialchars($ep['brand']??'')?>"></div>
+      <div class="form-group"><label>Stock</label><input type="number" name="stock" required value="<?=$ep['stock']??0?>"></div>
+      <div class="form-group" style="padding-top:1.5rem"><label style="display:flex;align-items:center;gap:.5rem;cursor:pointer"><input type="checkbox" name="feat" <?=($ep['featured']??0)?'checked':''?>> Featured</label></div>
+    </div>
+    <?php if($ep):?><button type="submit" name="edit" value="1" class="btn btn-primary" style="margin-top:1rem">Update</button> <a href="products.php" class="btn btn-outline" style="margin-top:1rem">Cancel</a>
+    <?php else:?><button type="submit" name="add" value="1" class="btn btn-primary" style="margin-top:1rem">Add Product</button><?php endif;?>
     </form>
-  </aside>
-
-  <!-- MAIN RESULTS -->
-  <main>
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem;background:var(--card);padding:.75rem 1rem;border-radius:var(--radius);border:1px solid var(--border)">
-      <div>
-        <span style="font-family:Outfit,sans-serif;font-weight:700;font-size:1.1rem">
-          <?= $q ? 'Results for "<em>'.htmlspecialchars($q).'</em>"' : ($currentCat ? htmlspecialchars($currentCat['name']) : (isset($_GET['featured']) ? "Today's Deals" : 'All Products')) ?>
-        </span>
-        <span style="color:var(--muted);font-size:.85rem;margin-left:.5rem"><?=count($prods)?> items</span>
-      </div>
-    </div>
-
-    <?php if(empty($prods)): ?>
-    <div class="empty-state section-box">
-      <div class="icon">🔍</div>
-      <h3>No products found</h3>
-      <p>Try a different search or remove filters</p>
-      <a href="products.php" class="btn btn-orange" style="margin-top:1.25rem">Browse All Products</a>
-    </div>
-    <?php else: ?>
-    <div class="products-grid">
-      <?php foreach($prods as $p):
-        $disc = discPct($p['price'], $p['original_price']);
-        $img  = productImage($p['cid'], $p['id']);
-      ?>
-      <div class="product-card">
-        <?php if($disc > 0): ?><span class="product-badge">-<?=$disc?>% OFF</span><?php endif; ?>
-        <form method="POST" action="php/wishlist_action.php">
-          <input type="hidden" name="product_id" value="<?=$p['id']?>">
-          <button type="submit" class="wish-btn" title="Wishlist">❤️</button>
-        </form>
-        <a href="product.php?id=<?=$p['id']?>">
-          <div class="product-img">
-            <img src="<?=$img?>" alt="<?=htmlspecialchars($p['name'])?>" loading="lazy">
-          </div>
-        </a>
-        <div class="product-info">
-          <div class="product-brand"><?=htmlspecialchars($p['brand']??'')?></div>
-          <a href="product.php?id=<?=$p['id']?>"><div class="product-name"><?=htmlspecialchars($p['name'])?></div></a>
-          <div class="rating-row">
-            <span class="stars"><?=stars($p['rating']??0)?></span>
-            <span class="rating-count">(<?=$p['review_count']??0?>)</span>
-            <span class="<?=$p['stock']>0?'stock-in':'stock-out'?>"><?=$p['stock']>0?'In Stock':'Out of Stock'?></span>
-          </div>
-          <div class="price-row">
-            <span class="price-symbol">₹</span>
-            <span class="price-main"><?=number_format($p['price'],0)?></span>
-            <?php if($p['original_price']): ?><span class="price-original">₹<?=number_format($p['original_price'],0)?></span><?php endif; ?>
-            <?php if($disc>0): ?><span class="price-off"><?=$disc?>% off</span><?php endif; ?>
-          </div>
-          <?php if($p['price']>5000): ?><div class="price-emi">EMI ₹<?=number_format($p['price']/12,0)?>/mo</div><?php endif; ?>
-          <form method="POST" action="php/cart_action.php">
-            <input type="hidden" name="product_id" value="<?=$p['id']?>">
-            <input type="hidden" name="action" value="add">
-            <button type="submit" class="add-cart-btn" <?=$p['stock']<=0?'disabled':''?>><?=$p['stock']>0?'🛒 Add to Cart':'Out of Stock'?></button>
-          </form>
-        </div>
-      </div>
-      <?php endforeach; ?>
-    </div>
-    <?php endif; ?>
-  </main>
-</div>
-<?php require_once 'php/footer.php'; ?>
+  </div>
+  <div class="table-wrap"><table class="admin-table">
+    <thead><tr><th>ID</th><th>Name</th><th>Category</th><th>Price</th><th>Stock</th><th>Actions</th></tr></thead>
+    <tbody><?php foreach($prods as $p):?><tr>
+      <td>#<?=$p['id']?></td><td><?=htmlspecialchars(mb_substr($p['name'],0,28))?></td>
+      <td><?=htmlspecialchars($p['cn'])?></td><td>&#8377;<?=number_format($p['price'],0)?></td>
+      <td style="color:<?=$p['stock']>5?'var(--success)':'var(--danger)'"><?=$p['stock']?></td>
+      <td style="display:flex;gap:.3rem">
+        <a href="?edit=<?=$p['id']?>" class="btn btn-outline btn-sm">Edit</a>
+        <form method="POST" style="display:inline"><input type="hidden" name="pid" value="<?=$p['id']?>"><button type="submit" name="del" value="1" class="btn btn-danger btn-sm" onclick="return confirm('Delete?')">Del</button></form>
+      </td>
+    </tr><?php endforeach;?></tbody>
+  </table></div>
+</main></div><script src="<?=SITE_URL?>/js/main.js"></script></body></html>
